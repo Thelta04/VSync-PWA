@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vsync-hugo-v2';
+const CACHE_NAME = 'vsync-hugo-v3';
 const APP_SHELL = [
   './',
   './index.html',
@@ -33,6 +33,22 @@ self.addEventListener('fetch', (event) => {
 
   // Never intercept Firebase / OpenStreetMap / Nominatim network calls
   if (url.origin !== self.location.origin) return;
+
+  const accept = event.request.headers.get('accept') || '';
+  if (event.request.mode === 'navigate' || accept.includes('text/html')) {
+    event.respondWith(
+      fetch(event.request)
+        .then((resp) => {
+          if (resp && resp.status === 200) {
+            const clone = resp.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          }
+          return resp;
+        })
+        .catch(() => caches.match(event.request))
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(event.request).then((cached) => {
