@@ -110,20 +110,17 @@ export class ZonesMapView {
         .addTo(this.layerGroup);
     }
 
-    for (const [owner, zones] of Object.entries(zonesByMember || {})) {
-      const isOwn = owner === 'HUGO';
-      const color = isOwn ? '#9333EA' : '#3A64DA';
-      for (const z of zones || []) {
-        window.L.circle([z.lat, z.lng], {
-          radius: z.raio || 150,
-          color,
-          fillColor: color,
-          fillOpacity: isOwn ? 0.22 : 0.12,
-          weight: 2
-        })
-          .bindPopup(`${z.nome} (${owner})`)
-          .addTo(this.layerGroup);
-      }
+    const ownZones = (zonesByMember && zonesByMember.HUGO) || [];
+    for (const z of ownZones) {
+      window.L.circle([z.lat, z.lng], {
+        radius: z.raio || 150,
+        color: '#9333EA',
+        fillColor: '#9333EA',
+        fillOpacity: 0.22,
+        weight: 2
+      })
+        .bindPopup(`${z.nome} (${Math.round(z.raio || 150)} m)`)
+        .addTo(this.layerGroup);
     }
   }
 
