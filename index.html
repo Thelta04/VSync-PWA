@@ -1,65 +1,341 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>VSync Família</title>
-    
-    <link rel="manifest" href="manifest.json">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="VSync">
-    
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
-
-    <link rel="stylesheet" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      document.querySelector('meta[name="color-scheme"]').content =
+        localStorage.getItem('vsync_color_scheme') || 'light dark';
+    } catch (_) {}
+  </script>
+  <title>VSync — Hugo</title>
+  <meta name="theme-color" content="#3A64DA">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="VSync">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="./css/styles.css">
 </head>
 <body>
+  <!-- Incoming Kiss Banner -->
+  <div id="kissBanner" class="kiss-banner hidden" role="status" aria-live="polite">
+    <span id="kissBannerText">😘 Beijinho da Mãe!</span>
+    <button type="button" id="btnCloseKissBanner" class="kiss-close" aria-label="Fechar">✕</button>
+  </div>
 
-    <div class="header">
-        <h2>VSync: Hugo</h2>
-        <div id="statusText">A ligar à Nuvem...</div>
-    </div>
+  <!-- Toast -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-    <div id="listaBotoes" class="container-botoes"></div>
-
-    <button class="btn-estado btn-novo-estado" onclick="togglePainelEstado()">➕ Novo Estado</button>
-
-    <div id="painelEstado" class="painel">
-        <h3>Criar Estado</h3>
-        
-        <div class="input-group">
-            <input type="text" id="emojiInput" class="input-text input-emoji" placeholder="Emoji 🏋️">
-            <input type="text" id="nomeEstadoInput" class="input-text input-nome" placeholder="Nome (ex: Ginásio)">
+  <!-- Login / Setup View -->
+  <main id="authView" class="auth-view hidden">
+    <section class="auth-card">
+      <div class="auth-brand">
+        <img src="./icons/icon-192.png" alt="VSync" class="auth-logo">
+        <div>
+          <h1>VSync</h1>
+          <p class="muted">Perfil: <strong>Hugo</strong> · Família</p>
         </div>
-        
-        <div class="input-group">
-            <label class="input-color-label">Cor do botão:</label>
-            <input type="color" id="corInput" class="input-color" value="#9C27B0">
+      </div>
+
+      <form id="loginForm" class="stack-md">
+        <label class="field">
+          <span>Email da família</span>
+          <input type="email" id="loginEmail" required autocomplete="email" placeholder="familia@exemplo.com">
+        </label>
+        <label class="field">
+          <span>Palavra-passe</span>
+          <input type="password" id="loginPassword" required autocomplete="current-password" placeholder="••••••••">
+        </label>
+
+        <details id="firebaseConfigDetails" class="config-details">
+          <summary>Configuração Firebase (1.ª utilização)</summary>
+          <div class="stack-sm" style="margin-top: 10px;">
+            <label class="field"><span>API Key</span><input type="text" id="cfgApiKey" placeholder="AIza..."></label>
+            <label class="field"><span>Database URL</span><input type="url" id="cfgDbUrl" placeholder="https://...-default-rtdb.europe-west1.firebasedatabase.app"></label>
+            <label class="field"><span>Project ID</span><input type="text" id="cfgProjectId" placeholder="vsync-..."></label>
+            <label class="field"><span>App ID</span><input type="text" id="cfgAppId" placeholder="1:...:web:..."></label>
+          </div>
+        </details>
+
+        <p id="loginError" class="error-text hidden"></p>
+        <button type="submit" id="btnLogin" class="btn btn-primary btn-full">Entrar como Hugo</button>
+      </form>
+    </section>
+  </main>
+
+  <!-- Main App Shell -->
+  <div id="appShell" class="app-shell hidden">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="header-left">
+        <span class="avatar-dot" style="--dot: var(--accent-hugo)">H</span>
+        <div>
+          <div class="header-title">Hugo</div>
+          <div class="header-sub" id="connectionBadge">
+            <span class="status-dot offline" id="connectionDot"></span>
+            <span id="connectionText">A ligar...</span>
+          </div>
         </div>
-        
-        <button class="btn-guardar" onclick="guardarNovoEstado()">Guardar</button>
-    </div>
+      </div>
+      <div class="header-actions">
+        <button type="button" id="btnRefreshGps" class="icon-btn" title="Atualizar localização" aria-label="Atualizar localização">📍</button>
+      </div>
+    </header>
 
-    <button class="btn-estado btn-gerir-zonas" onclick="toggleMapa()">🗺️ Gerir Zonas</button>
+    <!-- Tab Panels -->
+    <main class="tab-content">
+      <!-- TAB 1: FAMÍLIA & ATIVIDADES -->
+      <section id="tabBoard" class="tab-panel active">
+        <!-- Hugo's Current Status Card -->
+        <article class="card my-status-card" id="myStatusCard">
+          <div class="card-top">
+            <div class="member-name-wrap">
+              <span class="member-badge" style="--member-color: var(--accent-hugo)">Hugo (Tu)</span>
+              <span id="myDeliveryTick" class="delivery-tick" title="Estado de entrega"></span>
+            </div>
+            <span id="myUpdatedAt" class="time-label muted">—</span>
+          </div>
+          <div id="myStatusMain" class="status-main">...</div>
+          <div class="status-meta-row">
+            <span id="myLocationLabel" class="loc-label">📍 A obter localização...</span>
+            <span id="myTimerLabel" class="timer-pill hidden"></span>
+          </div>
+          <div class="my-actions-row">
+            <button type="button" id="btnClearStatus" class="btn btn-ghost btn-sm">Limpar ("...")</button>
+          </div>
+        </article>
 
-    <div id="painelMapa" class="painel">
-        <h3>Nova Zona</h3>
-        <p>Clica no mapa para definir o centro.</p>
-        
-        <div id="mapa"></div>
-        
-        <div class="input-group">
-            <input type="text" id="nomeZona" class="input-text input-nome" placeholder="Nome (ex: Ginásio)">
-            <input type="number" id="raioZona" class="input-text input-emoji" value="150" placeholder="Raio (m)" onchange="atualizarRaio()">
+        <!-- Activities Grid -->
+        <div class="section-header">
+          <h2>Atividades</h2>
+          <div class="section-actions">
+            <span class="hint-text">Toca para enviar · ⏱️ para temporizar</span>
+            <button type="button" id="btnAddActivity" class="btn btn-tonal btn-sm">+ Nova</button>
+          </div>
         </div>
-        
-        <button class="btn-guardar" onclick="guardarZona()">Guardar Zona</button>
-        <div id="listaZonasSalvas"></div>
-    </div>
+        <div id="activitiesGrid" class="activities-grid"></div>
 
-    <script src="app.js"></script>
+        <!-- Family Board -->
+        <div class="section-header" style="margin-top: 18px;">
+          <h2>Família</h2>
+        </div>
+        <div id="familyList" class="family-list"></div>
+      </section>
+
+      <!-- TAB 2: ZONAS NO MAPA -->
+      <section id="tabZones" class="tab-panel">
+        <div class="section-header">
+          <h2>Zonas no Mapa</h2>
+          <button type="button" id="btnNewZone" class="btn btn-primary btn-sm">+ Nova Zona</button>
+        </div>
+        <div id="zonesMap" class="zones-map"></div>
+        <div id="zonesList" class="stack-sm" style="margin-top: 12px;"></div>
+      </section>
+
+      <!-- TAB 3: HORÁRIOS -->
+      <section id="tabSchedules" class="tab-panel">
+        <div class="section-header">
+          <h2>Horários Automáticos</h2>
+          <button type="button" id="btnNewSchedule" class="btn btn-primary btn-sm">+ Novo Horário</button>
+        </div>
+        <p class="muted small-note">No iPhone, os horários são avaliados automaticamente enquanto a app está aberta.</p>
+        <div id="schedulesList" class="stack-sm" style="margin-top: 10px;"></div>
+      </section>
+
+      <!-- TAB 4: DEFINIÇÕES -->
+      <section id="tabSettings" class="tab-panel">
+        <div class="section-header">
+          <h2>Definições</h2>
+        </div>
+
+        <article class="card stack-md">
+          <div>
+            <h3>Tema da App</h3>
+            <div class="segmented" role="group" aria-label="Tema da App">
+              <button type="button" class="seg-btn" data-theme="light dark">Sistema</button>
+              <button type="button" class="seg-btn" data-theme="light">Claro</button>
+              <button type="button" class="seg-btn" data-theme="dark">Escuro</button>
+            </div>
+          </div>
+
+          <label class="toggle-row">
+            <span>Som ao receber beijinho</span>
+            <input type="checkbox" id="toggleSound" checked>
+          </label>
+
+          <div class="divider"></div>
+
+          <div class="stack-sm">
+            <h3>Instalar no iPhone (PWA)</h3>
+            <p class="muted small-note">No Safari, toca em <strong>Partilhar</strong> → <strong>Adicionar ao ecrã principal</strong> para usar em ecrã inteiro.</p>
+          </div>
+
+          <div class="divider"></div>
+
+          <button type="button" id="btnSignOut" class="btn btn-danger btn-full">Terminar sessão</button>
+        </article>
+      </section>
+    </main>
+
+    <!-- Quick Message Bar (visible on Board tab) -->
+    <form id="quickMsgBar" class="quick-msg-bar">
+      <input type="text" id="quickMsgInput" maxlength="45" placeholder="Mensagem rápida (máx. 45)..." autocomplete="off">
+      <button type="submit" class="btn btn-primary btn-sm">Enviar</button>
+    </form>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="Navegação principal">
+      <button type="button" class="nav-btn active" data-tab="tabBoard">
+        <span class="nav-icon">🏠</span>
+        <span>Família</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="tabZones">
+        <span class="nav-icon">🗺️</span>
+        <span>Zonas</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="tabSchedules">
+        <span class="nav-icon">⏰</span>
+        <span>Horários</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="tabSettings">
+        <span class="nav-icon">⚙️</span>
+        <span>Definições</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL: Timed Activity -->
+  <dialog id="timerDialog" closedby="any" aria-labelledby="timerDialogTitle">
+    <form method="dialog" class="dialog-card stack-md">
+      <div class="dialog-header">
+        <h3 id="timerDialogTitle">Duração da atividade</h3>
+        <button type="submit" class="icon-btn" aria-label="Fechar">✕</button>
+      </div>
+      <p id="timerActivityPreview" class="muted"></p>
+      <div class="duration-grid" id="durationOptions">
+        <button type="button" class="btn btn-tonal" data-mins="15">15 min</button>
+        <button type="button" class="btn btn-tonal" data-mins="30">30 min</button>
+        <button type="button" class="btn btn-tonal" data-mins="60">1 hora</button>
+        <button type="button" class="btn btn-tonal" data-mins="120">2 horas</button>
+        <button type="button" class="btn btn-tonal" data-mins="240">4 horas</button>
+        <button type="button" class="btn btn-primary" data-mins="0">Sem limite</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL: Add / Edit Activity -->
+  <dialog id="activityDialog" closedby="any" aria-labelledby="activityDialogTitle">
+    <form id="activityForm" class="dialog-card stack-md">
+      <div class="dialog-header">
+        <h3 id="activityDialogTitle">Nova atividade</h3>
+        <button type="button" class="icon-btn dialog-close" aria-label="Fechar">✕</button>
+      </div>
+      <div class="row-gap">
+        <label class="field" style="width: 82px;">
+          <span>Emoji</span>
+          <input type="text" id="actEmoji" maxlength="4" value="📌" required>
+        </label>
+        <label class="field" style="flex: 1;">
+          <span>Nome</span>
+          <input type="text" id="actName" maxlength="24" placeholder="Ex: Ginásio" required>
+        </label>
+      </div>
+      <label class="field">
+        <span>Cor</span>
+        <input type="color" id="actColor" value="#3A64DA">
+      </label>
+      <div class="dialog-footer">
+        <button type="button" id="btnDeleteActivity" class="btn btn-danger hidden">Apagar</button>
+        <button type="submit" class="btn btn-primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL: Add Zone -->
+  <dialog id="zoneDialog" closedby="any" aria-labelledby="zoneDialogTitle">
+    <form id="zoneForm" class="dialog-card stack-md">
+      <div class="dialog-header">
+        <h3 id="zoneDialogTitle">Nova zona</h3>
+        <button type="button" class="icon-btn dialog-close" aria-label="Fechar">✕</button>
+      </div>
+      <label class="field">
+        <span>Nome da zona</span>
+        <input type="text" id="zoneName" maxlength="24" placeholder="Ex: Faculdade" required>
+      </label>
+      <label class="field">
+        <span>Ícone</span>
+        <select id="zoneIcon">
+          <option value="home">🏠 Casa</option>
+          <option value="work">💼 Trabalho</option>
+          <option value="school">🎓 Faculdade / Escola</option>
+          <option value="gym">🏋️ Ginásio</option>
+          <option value="shop">🛒 Compras</option>
+          <option value="pin">📍 Outro</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Raio: <strong id="zoneRadiusVal">150</strong> m</span>
+        <input type="range" id="zoneRadius" min="50" max="1000" step="25" value="150">
+      </label>
+      <p class="muted small-note" id="zoneCoordsHint">Toca no mapa antes de criar ou usa a tua localização atual.</p>
+      <div class="dialog-footer">
+        <button type="button" id="btnUseCurrentForZone" class="btn btn-tonal btn-sm">Usar GPS atual</button>
+        <button type="submit" class="btn btn-primary">Guardar zona</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL: Add Schedule -->
+  <dialog id="scheduleDialog" closedby="any" aria-labelledby="scheduleDialogTitle">
+    <form id="scheduleForm" class="dialog-card stack-md">
+      <div class="dialog-header">
+        <h3 id="scheduleDialogTitle">Novo horário</h3>
+        <button type="button" class="icon-btn dialog-close" aria-label="Fechar">✕</button>
+      </div>
+      <label class="field">
+        <span>Atividade</span>
+        <select id="schedActivity"></select>
+      </label>
+      <div class="row-gap">
+        <label class="field" style="flex:1;">
+          <span>Início</span>
+          <input type="time" id="schedStart" value="09:00" required>
+        </label>
+        <label class="field" style="flex:1;">
+          <span>Fim</span>
+          <input type="time" id="schedEnd" value="18:00" required>
+        </label>
+      </div>
+      <div>
+        <span class="field-label">Dias da semana</span>
+        <div class="days-row" id="schedDays">
+          <button type="button" class="day-chip active" data-day="1">S</button>
+          <button type="button" class="day-chip active" data-day="2">T</button>
+          <button type="button" class="day-chip active" data-day="3">Q</button>
+          <button type="button" class="day-chip active" data-day="4">Q</button>
+          <button type="button" class="day-chip active" data-day="5">S</button>
+          <button type="button" class="day-chip" data-day="6">S</button>
+          <button type="button" class="day-chip" data-day="7">D</button>
+        </div>
+      </div>
+      <label class="toggle-row">
+        <span>Limpar estado ("...") no fim</span>
+        <input type="checkbox" id="schedClearAtEnd" checked>
+      </label>
+      <div class="dialog-footer">
+        <button type="submit" class="btn btn-primary btn-full">Guardar horário</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="./firebase-config.example.js"></script>
+  <script src="./firebase-config.js" onerror="void 0"></script>
+  <script type="module" src="./js/app.js"></script>
 </body>
 </html>
