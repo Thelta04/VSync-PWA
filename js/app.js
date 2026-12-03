@@ -796,6 +796,7 @@ function initAuthFlow() {
   const setupDetails = document.getElementById('firebaseSetupDetails');
   if (!existingCfg) {
     setupDetails.open = true;
+    document.getElementById('loginView').classList.remove('hidden');
   } else {
     fb.init(existingCfg);
     fb.onAuthChange((user) => {
